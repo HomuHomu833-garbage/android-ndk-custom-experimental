@@ -547,6 +547,8 @@ build_binutils() {
     windows) ldflags="--static" ;;
     *)       cflags="$cflags $CROSS_CFLAGS"; cxxflags="$cxxflags $CROSS_CFLAGS"; ldflags="$CROSS_LDFLAGS" ;;
   esac
+  # NetBSD: posix_fallocate fails with EOPNOTSUPP, gold then refuses to write
+  [ "${SYSTEM_NAME:-}" = NetBSD ] && export ac_cv_func_posix_fallocate=no ac_cv_func_fallocate=no
   for arch in aarch64 arm i686 x86_64; do
     t="$arch-linux-android"; [ "$arch" = arm ] && t=arm-linux-androideabi
     ( mkdir -p "$BUILD/binutils/$t" && cd "$BUILD/binutils/$t"
@@ -965,7 +967,7 @@ EOF
     fi
     # FreeBSD: openpty/forkpty live in libutil, whose soname moves between
     # releases (.so.9 on 14, .so.10 on 15); host tools do not need ptys.
-    [ "$SYSTEM_NAME" = FreeBSD ] && printf "ac_cv_func_openpty=no\nac_cv_func_forkpty=no\nac_cv_lib_util_openpty=no\nac_cv_lib_util_forkpty=no\n" >> config.site
+    [ "$SYSTEM_NAME" = FreeBSD ] && printf "ac_cv_func_openpty=no\nac_cv_func_forkpty=no\nac_cv_lib_util_openpty=no\nac_cv_lib_util_forkpty=no\nac_cv_search_login_tty=no\nac_cv_func_login_tty=no\n" >> config.site
     # NetBSD: memfd_create is Linux-only, and dup3 is exported as __dup3100 which
     # zig's libc stubs lack; both break the interpreter link. Use the fallbacks.
     if [ "$SYSTEM_NAME" = NetBSD ]; then
@@ -1195,7 +1197,7 @@ build_python2() {
     done
     cp "$ROOT/config/config.sub" "$ROOT/config/config.guess" "$PWD/"
     printf 'ac_cv_file__dev_ptmx=no\nac_cv_file__dev_ptc=no\nac_cv_buggy_getaddrinfo=no\n' > config.site
-    [ "${SYSTEM_NAME:-}" = FreeBSD ] && printf "ac_cv_func_openpty=no\nac_cv_func_forkpty=no\nac_cv_lib_util_openpty=no\nac_cv_lib_util_forkpty=no\n" >> config.site
+    [ "${SYSTEM_NAME:-}" = FreeBSD ] && printf "ac_cv_func_openpty=no\nac_cv_func_forkpty=no\nac_cv_lib_util_openpty=no\nac_cv_lib_util_forkpty=no\nac_cv_search_login_tty=no\nac_cv_func_login_tty=no\n" >> config.site
     # static interpreters (musl, bionic) cannot load extension .so: build the
     # stdlib modules in via Setup.local (setup.py then skips them).
     local force_static_modules=no
@@ -1226,7 +1228,7 @@ build_python2() {
         fi
       } > Modules/Setup.local
       sed -i -e '/^cmath /s/ _math\.c//' -e 's/-DXML_POOR_ENTROPY=1/-DXML_POOR_ENTROPY/' Modules/Setup.local
-      [ "$PLATFORM" = linux ] && sed -i '/^crypt /s/#[[:space:]]*-lcrypt/-lcrypt/' Modules/Setup.local
+      case "$PLATFORM-$TARGET" in linux-*musl*) ;; linux-*) sed -i '/^crypt /d' Modules/Setup.local ;; esac
       case "$PLATFORM" in linux|bionic) ;; *) sed -i '/^spwd /d' Modules/Setup.local ;; esac
       if [ "$PLATFORM" = bionic ]; then
         sed -i '/^spwd /d; /^crypt /d' Modules/Setup.local
@@ -1764,6 +1766,10 @@ endif()' "${files[@]}"
 }
 
 assemble_windows() {
+  # r20's ndk-stack.py looks for llvm-symbolizer without .exe on Windows
+  local f; for f in "$NDK"/prebuilt/*/bin/ndk-stack.py; do
+    [ -f "$f" ] && sed -i "s|'llvm-symbolizer')|'llvm-symbolizer' + ('.exe' if os.name == 'nt' else ''))|" "$f"
+  done
   local PREBUILT_BIN="$NDK/prebuilt/windows-x86_64/bin"
 
   strip_debugger
