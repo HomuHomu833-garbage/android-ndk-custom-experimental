@@ -74,10 +74,11 @@ jobs:
 
       - name: Verify
         run: |
-          count() {
+          list() {
             id=$(gh api "repos/$1/releases/tags/$TAG" -q .id)
-            gh api --paginate "repos/$1/releases/$id/assets?per_page=100" -q '.[].name' | wc -l
+            gh api --paginate "repos/$1/releases/$id/assets?per_page=100" -q '.[]|"\(.name) \(.size)"' | sort
           }
-          src=$(count "$SRC"); dst=$(count "$DST")
-          echo "source $src, destination $dst"
-          [ "$src" = "$dst" ]
+          list "$SRC" > src; list "$DST" > dst
+          missing=$(comm -23 src dst)
+          echo "source $(wc -l < src), destination $(wc -l < dst)"
+          [ -z "$missing" ] || { echo "missing or size mismatch:"; echo "$missing"; exit 1; }
