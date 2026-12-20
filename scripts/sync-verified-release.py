@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 from urllib.parse import quote
 
@@ -25,13 +26,16 @@ def assets(release_id):
 def upload(release_id, path):
     token = os.environ["GH_TOKEN"]
     url = f"https://uploads.github.com/repos/{UP}/releases/{release_id}/assets?name={quote(path.name, safe='')}"
-    output = subprocess.check_output(
+    result = subprocess.run(
         ["curl", "--fail-with-body", "--silent", "--show-error", "--config", "-",
          "--header", "Content-Type: application/octet-stream", "--data-binary", f"@{path}", url],
         input=f'header = "Authorization: Bearer {token}"' + chr(10),
-        encoding="utf-8",
+        stdout=subprocess.PIPE, encoding="utf-8",
     )
-    return json.loads(output)
+    if result.returncode:
+        print(result.stdout[:1000], file=sys.stderr)
+        result.check_returncode()
+    return json.loads(result.stdout)
 
 def rename(asset, name):
     gh("api", "-X", "PATCH", f"repos/{UP}/releases/assets/{asset['id']}", "-f", f"name={name}")
@@ -70,6 +74,7 @@ def copy_asset(release_id, source, dest):
         if current:
             gh("api", "-X", "DELETE", f"repos/{UP}/releases/assets/{current['id']}")
         print(f"Copied {name}", flush=True)
+        time.sleep(8)
 
 
 def main(version):
