@@ -561,7 +561,7 @@ build_binutils() {
     bionic)  mkdir -p "$BUILD/binutils/stub"; "$CROSS_AR" rcs "$BUILD/binutils/stub/libpthread.a"
              ldflags="--static -L$BUILD/binutils/stub $BIONIC_EXE_LDFLAGS"; [ "$API" -lt 28 ] && export ac_cv_func_glob=no ;;
     windows) ldflags="--static" ;;
-    *)       cflags="$cflags $CROSS_CFLAGS"; cxxflags="$cxxflags $CROSS_CFLAGS"; ldflags="$CROSS_LDFLAGS" ;;
+    *)       cflags="$cflags $CROSS_CFLAGS"; cxxflags="$cxxflags $CROSS_CFLAGS"; ldflags=${CROSS_LDFLAGS%" $BUILD/mimalloc.o"} ;;
   esac
   # NetBSD: posix_fallocate fails with EOPNOTSUPP, gold then refuses to write
   [ "${SYSTEM_NAME:-}" = NetBSD ] && export ac_cv_func_posix_fallocate=no ac_cv_func_fallocate=no
