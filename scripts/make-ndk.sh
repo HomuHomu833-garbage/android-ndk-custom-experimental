@@ -271,6 +271,20 @@ patch_sysroot_arc4random() {
 }
 
 # --- toolchain selection (mirrors build.sh's case "$PLATFORM") -------------
+# Link mimalloc into every executable in place of libc's malloc. musl's takes a
+# global lock, the BSDs' are slow under threads.
+link_mimalloc() {
+  [ "${TARGET%%-*}" = sparc64 ] && return
+  # x32 initial-exec TLS emits relocations lld cannot link.
+  [ "$TARGET" = x86_64-linux-gnux32 ] && return
+  local mi="$BUILD/mimalloc-2.2.4"
+  [ -f "$mi/src/static.c" ] || fetch_unpack https://github.com/microsoft/mimalloc/archive/refs/tags/v2.2.4.tar.gz "$BUILD/mimalloc.tar.gz" "$BUILD"
+  local tls=local-exec
+  case "$CROSS_LDFLAGS" in *-static\ *|*-static) ;; *) tls="initial-exec -fPIC" ;; esac
+  "$CROSS_CC" $CROSS_CFLAGS -O2 -DNDEBUG -DMI_MALLOC_OVERRIDE -Wno-date-time -ftls-model=$tls -I"$mi/include" -c "$mi/src/static.c" -o "$BUILD/mimalloc.o"
+  CROSS_LDFLAGS="$CROSS_LDFLAGS $BUILD/mimalloc.o"
+}
+
 setup_toolchain() {
   CROSS_CFLAGS="-fno-sanitize=undefined"; CROSS_LDFLAGS=""; SYSTEM_NAME=Linux
   BIONIC_EXE_LDFLAGS=""
@@ -338,6 +352,7 @@ setup_toolchain() {
         *musl*) CROSS_CFLAGS="-static -fno-sanitize=undefined"; CROSS_LDFLAGS="-static" ;;
         *)      CROSS_LDFLAGS="-static-libstdc++ -static-libgcc" ;;
       esac
+      link_mimalloc
       ;;
     bsd)
       TC=/opt/zig-as-llvm; export ZIG_TARGET="$TARGET"
@@ -347,6 +362,7 @@ setup_toolchain() {
       CROSS_CC="$TC/bin/cc"; CROSS_CXX="$TC/bin/c++"; CROSS_LD="$TC/bin/ld"; CROSS_AR="$TC/bin/ar"
       CROSS_RANLIB="$TC/bin/ranlib"; CROSS_STRIP="$TC/bin/strip"; CROSS_OBJCOPY="$TC/bin/objcopy"
       NDK_HOST=linux-x86_64; SYSTEM_NAME="$(bsd_system_name)"
+      link_mimalloc
       ;;
     macos)
       # Darwin host tools use osxcross (cctools + clang wrappers); zig segfaults
@@ -545,7 +561,7 @@ build_binutils() {
     bionic)  mkdir -p "$BUILD/binutils/stub"; "$CROSS_AR" rcs "$BUILD/binutils/stub/libpthread.a"
              ldflags="--static -L$BUILD/binutils/stub $BIONIC_EXE_LDFLAGS"; [ "$API" -lt 28 ] && export ac_cv_func_glob=no ;;
     windows) ldflags="--static" ;;
-    *)       cflags="$cflags $CROSS_CFLAGS"; cxxflags="$cxxflags $CROSS_CFLAGS"; ldflags="$CROSS_LDFLAGS" ;;
+    *)       cflags="$cflags $CROSS_CFLAGS"; cxxflags="$cxxflags $CROSS_CFLAGS"; ldflags=${CROSS_LDFLAGS%" $BUILD/mimalloc.o"} ;;
   esac
   # NetBSD: posix_fallocate fails with EOPNOTSUPP, gold then refuses to write
   [ "${SYSTEM_NAME:-}" = NetBSD ] && export ac_cv_func_posix_fallocate=no ac_cv_func_fallocate=no
@@ -685,7 +701,7 @@ build_shaderc() {
     macos)   cflags="-Wno-error=date-time $CROSS_CFLAGS"; exelink="$CROSS_LDFLAGS" ;;
     windows) exelink="-static-libstdc++ -static-libgcc -pthread"; cflags="-Wno-error=implicit-function-declaration" ;;
   esac
-  [ "$shlink" = unset ] && shlink="$exelink"
+  [ "$shlink" = unset ] && shlink=${exelink%" $BUILD/mimalloc.o"}
   # pass CMAKE_OBJCOPY only when the toolchain has one (empty on macos).
   # -fno-rtti/-fno-exceptions match the NDK's own shaderc build, but on the C++
   # flags only: it puts them in both and then needs
@@ -968,6 +984,8 @@ EOF
     # FreeBSD: openpty/forkpty live in libutil, whose soname moves between
     # releases (.so.9 on 14, .so.10 on 15); host tools do not need ptys.
     [ "$SYSTEM_NAME" = FreeBSD ] && printf "ac_cv_func_openpty=no\nac_cv_func_forkpty=no\nac_cv_lib_util_openpty=no\nac_cv_lib_util_forkpty=no\nac_cv_search_login_tty=no\nac_cv_func_login_tty=no\n" >> config.site
+    # r20 bionic links with GNU ld: -static with -export-dynamic gets a glibc PT_INTERP
+    [ "$PLATFORM" = bionic ] && [ "$NDK_VERSION" = 20 ] && echo 'LINKFORSHARED=" "' >> config.site
     # NetBSD: memfd_create is Linux-only, and dup3 is exported as __dup3100 which
     # zig's libc stubs lack; both break the interpreter link. Use the fallbacks.
     if [ "$SYSTEM_NAME" = NetBSD ]; then
@@ -1198,6 +1216,8 @@ build_python2() {
     cp "$ROOT/config/config.sub" "$ROOT/config/config.guess" "$PWD/"
     printf 'ac_cv_file__dev_ptmx=no\nac_cv_file__dev_ptc=no\nac_cv_buggy_getaddrinfo=no\n' > config.site
     [ "${SYSTEM_NAME:-}" = FreeBSD ] && printf "ac_cv_func_openpty=no\nac_cv_func_forkpty=no\nac_cv_lib_util_openpty=no\nac_cv_lib_util_forkpty=no\nac_cv_search_login_tty=no\nac_cv_func_login_tty=no\n" >> config.site
+    # r20 bionic links with GNU ld: -static with -export-dynamic gets a glibc PT_INTERP
+    [ "$PLATFORM" = bionic ] && [ "$NDK_VERSION" = 20 ] && echo 'LINKFORSHARED=" "' >> config.site
     # static interpreters (musl, bionic) cannot load extension .so: build the
     # stdlib modules in via Setup.local (setup.py then skips them).
     local force_static_modules=no
@@ -1588,6 +1608,12 @@ rename_host() {
   sed -i "s|^HOST_TAG64 := .*|HOST_TAG64 := $tag|" "$NDK/build/core/init.mk"
   grep -q "^HOST_TAG64 := $tag\$" "$NDK/build/core/init.mk" \
     || { echo "init.mk: HOST_TAG64 not patched" >&2; exit 1; }
+  # r26+ scripts guess the tag from uname -m; a 32-bit NDK on a 64-bit kernel guesses wrong
+  local c="$NDK/build/tools/ndk_bin_common.sh"
+  if [ -f "$c" ]; then
+    sed -i -e "s|^HOST_TAG=\$HOST_OS-\$HOST_ARCH\$|HOST_TAG=$tag|" -e 's|^\(  \*) echo "ERROR: Unknown host CPU architecture.*\)exit 1;;|\1;;|' "$c"
+    grep -q "^HOST_TAG=$tag\$" "$c" || { echo "ndk_bin_common.sh: HOST_TAG not patched" >&2; exit 1; }
+  fi
   local f
   for f in "$NDK/ndk-stack" "$NDK/ndk-which"; do
     sed -i "s|linux-x86_64|$tag|g" "$f"
