@@ -701,7 +701,7 @@ build_shaderc() {
     macos)   cflags="-Wno-error=date-time $CROSS_CFLAGS"; exelink="$CROSS_LDFLAGS" ;;
     windows) exelink="-static-libstdc++ -static-libgcc -pthread"; cflags="-Wno-error=implicit-function-declaration" ;;
   esac
-  [ "$shlink" = unset ] && shlink="$exelink"
+  [ "$shlink" = unset ] && shlink=${exelink%" $BUILD/mimalloc.o"}
   # pass CMAKE_OBJCOPY only when the toolchain has one (empty on macos).
   # -fno-rtti/-fno-exceptions match the NDK's own shaderc build, but on the C++
   # flags only: it puts them in both and then needs
