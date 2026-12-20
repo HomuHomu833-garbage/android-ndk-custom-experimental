@@ -275,6 +275,8 @@ patch_sysroot_arc4random() {
 # global lock, the BSDs' are slow under threads.
 link_mimalloc() {
   [ "${TARGET%%-*}" = sparc64 ] && return
+  # x32 initial-exec TLS emits relocations lld cannot link.
+  [ "$TARGET" = x86_64-linux-gnux32 ] && return
   local mi="$BUILD/mimalloc-2.2.4"
   [ -f "$mi/src/static.c" ] || fetch_unpack https://github.com/microsoft/mimalloc/archive/refs/tags/v2.2.4.tar.gz "$BUILD/mimalloc.tar.gz" "$BUILD"
   local tls=local-exec
