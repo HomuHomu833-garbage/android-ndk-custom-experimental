@@ -1,0 +1,28 @@
+name: Sync release
+on:
+  workflow_dispatch:
+    inputs:
+      versions:
+        description: JSON array of release versions to verify and sync
+        required: true
+        default: '["21","23","24","26","27","28"]'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ${{ fromJSON(inputs.versions) }}
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v5
+      - name: Sync verified assets
+        env:
+          GH_TOKEN: ${{ secrets.TOKEN }}
+          VERSION: ${{ matrix.version }}
+        run: python3 scripts/sync-verified-release.py "$VERSION"
