@@ -28,7 +28,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends software-proper
         ca-certificates aria2 xz-utils unzip git make cmake ninja-build \
         build-essential file p7zip-full python3 python3.11 \
         autoconf automake libtool autoconf-archive pkg-config bison flex \
-        clang lld zlib1g-dev libssl-dev libxml2-dev liblzma-dev libbz2-dev uuid-dev cpio bzip2 \
+        clang lld clang-20 lld-20 llvm-20 zlib1g-dev libssl-dev libxml2-dev liblzma-dev libbz2-dev uuid-dev cpio bzip2 \
     && rm -rf /var/lib/apt/lists/*
 
 # fetch: download with retries, re-running aria2c on any failure so transient
@@ -109,6 +109,9 @@ RUN if [ ! -f /opt/.no-zig ]; then \
 ENV QEMU_LD_PREFIX=/usr/x86_64-linux-gnu
 
 ENV PATH="/opt/zig:${PATH}"
+
+# The open source SDK's libc++ needs clang 19 or newer; 24.04 defaults to 18.
+ENV PATH="/usr/lib/llvm-20/bin:${PATH}"
 
 # osxcross -> /opt/osxcross: macOS cross toolchain (cctools-port + clang
 # wrappers) with the SDK baked into /opt/osxcross/SDK. make-ndk.sh points the
