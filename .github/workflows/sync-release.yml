@@ -61,7 +61,7 @@ jobs:
             old=$(awk -v n="$name" '$1 == n' have)
             if [ -n "$old" ]; then
               [ "$(cut -d' ' -f2 <<<"$old")" = "$size" ] && continue
-              gh api -X DELETE "repos/$DST/releases/assets/$(cut -d' ' -f3 <<<"$old")"
+              gh api -X DELETE "repos/$DST/releases/assets/$(cut -d' ' -f3 <<<"$old")" || true
             fi
             echo "[$n] $name"
             curl -fsSL --retry 5 -o "$name" "https://github.com/$SRC/releases/download/$TAG/$name"
