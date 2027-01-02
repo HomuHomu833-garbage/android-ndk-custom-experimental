@@ -5,7 +5,7 @@ on:
     inputs:
       version:
         description: "NDK Release version:"
-        default: "30"
+        default: "31"
         required: true
         type: string
       revision:
